@@ -1,0 +1,219 @@
+getgenv().script_name = "mango"
+getgenv().script_version = "live"
+
+local lib = loadstring(game:HttpGet("https://raw.githubusercontent.com/panduh16/juju/main/ui.lua"))()
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local task = task or getrenv().task
+
+local LocalPlayer = Players.LocalPlayer
+
+-- ==================== MENU SETUP ====================
+local main_group = lib["menu"].create_group("main")
+main_group:create_tab("triggerbot")
+
+-- ==================== GENERAL SECTION ====================
+local general_section = main_group:create_section("triggerbot", "General", 1, 1, 0)
+
+local enabled_toggle = general_section:create_element({["name"] = "Enabled"}, { 
+    ["toggle"] = {["flag"] = "rage_enabled", ["default"] = false} 
+})
+
+general_section:create_element({["name"] = "Keybind"}, { 
+    ["keybind"] = {["flag"] = "rage_key", ["default"] = Enum.KeyCode.LeftAlt} 
+})
+
+general_section:create_element({["name"] = "Reaction Delay"}, {
+    ["slider"] = {
+        ["flag"] = "rage_reaction_delay",
+        ["min"] = 0,
+        ["max"] = 500,
+        ["default"] = 165,
+        ["suffix"] = "ms",
+        ["decimals"] = 0
+    }
+})
+
+-- ==================== HOST SYSTEM ====================
+local host_dropdown
+local function get_player_names()
+    local names = {}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            table.insert(names, player.Name)
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+local initial_players = get_player_names()
+host_dropdown = general_section:create_element({
+    ["name"] = "Host (Permanent)"
+}, {
+    ["dropdown"] = {
+        ["flag"] = "rage_host",
+        ["options"] = initial_players,
+        ["default"] = initial_players[1] or "None",
+        ["multi"] = false,
+        ["requires_one"] = true
+    }
+})
+
+local remove_button = general_section:create_element({
+    ["name"] = "Remove Current Host"
+}, {
+    ["button"] = { ["confirmation"] = true }
+})
+
+lib["create_connection"](remove_button["on_clicked"], function()
+    local current = lib["flags"]["rage_host"]
+    if current and current ~= "None" and current ~= "" then
+        local options = host_dropdown["options"] or {}
+        for i = #options, 1, -1 do
+            if options[i] == current then
+                table.remove(options, i)
+                break
+            end
+        end
+        host_dropdown:set_options(options)
+        lib.flags.rage_host = "None"
+    end
+end)
+
+lib.create_connection(Players.PlayerAdded, function()
+    task.wait(0.5)
+    host_dropdown:set_options(get_player_names())
+end)
+
+lib.create_connection(Players.PlayerRemoving, function()
+    task.wait(0.5)
+    host_dropdown:set_options(get_player_names())
+end)
+
+-- ==================== ADVANCED & PATTERN ====================
+local advanced_section = main_group:create_section("triggerbot", "Advanced", 2, 0.35, 0)
+advanced_section:create_element({["name"] = "Enabled"}, { ["toggle"] = {["flag"] = "rage_advanced_enabled", ["default"] = false} })
+advanced_section:create_element({["name"] = "Frame Delay"}, {
+    ["slider"] = { ["flag"] = "rage_frame_delay", ["min"] = 0, ["max"] = 60, ["default"] = 2, ["suffix"] = " frames", ["decimals"] = 0 }
+})
+
+local pattern_section = main_group:create_section("triggerbot", "Pattern", 2, 0.65, 0.35)
+pattern_section:create_element({["name"] = "Enabled"}, { ["toggle"] = {["flag"] = "rage_pattern_enabled", ["default"] = false} })
+pattern_section:create_element({["name"] = "Repeat"}, { ["toggle"] = {["flag"] = "rage_pattern_repeat", ["default"] = false} })
+
+pattern_section:create_element({["name"] = "Pattern Mode"}, {
+    ["dropdown"] = { ["flag"] = "rage_pattern_mode", ["options"] = {"ms", "frames"}, ["default"] = "ms" }
+})
+
+local function create_delay_slider(name, flag, default)
+    pattern_section:create_element({["name"] = name}, {
+        ["slider"] = { ["flag"] = flag, ["min"] = 0, ["max"] = 1000, ["default"] = default, ["decimals"] = 0 }
+    })
+end
+
+create_delay_slider("Delay 1", "rage_delay_1", 15)
+create_delay_slider("Delay 2", "rage_delay_2", 25)
+create_delay_slider("Delay 3", "rage_delay_3", 30)
+create_delay_slider("Delay 4", "rage_delay_4", 45)
+create_delay_slider("Delay 5", "rage_delay_5", 50)
+
+print("✅ " .. getgenv().script_name .. " " .. getgenv().script_version .. " Loaded!")
+
+-- =============================================
+-- ============== CLICK DETECTION LOGIC ==============
+-- =============================================
+
+local isSpamming = false
+local spamConnection = nil
+
+local function isTargetGun(tool)
+    if not tool then return false end
+    local name = tool.Name:lower()
+    return name:find("double barrel") or name:find("doublebarrel") or
+           name:find("tactical shotgun") or name:find("revolver")
+end
+
+local function fire()
+    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+    task.wait(0.006)
+    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+end
+
+local function startSpamming()
+    if isSpamming then return end
+    isSpamming = true
+    spamConnection = RunService.Heartbeat:Connect(fire)
+end
+
+local function stopSpamming()
+    if spamConnection then
+        spamConnection:Disconnect()
+        spamConnection = nil
+    end
+    isSpamming = false
+end
+
+local function getHost()
+    local hostName = lib.flags.rage_host
+    if not hostName or hostName == "None" or hostName == "" then return nil end
+    return Players:FindFirstChild(hostName)
+end
+
+-- Keybind toggles Enabled
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == lib.flags.rage_key then
+        lib.flags.rage_enabled = not lib.flags.rage_enabled
+        if enabled_toggle and enabled_toggle.set_value then
+            enabled_toggle:set_value(lib.flags.rage_enabled)
+        end
+        print("🔄 System " .. (lib.flags.rage_enabled and "Enabled ✅" or "Disabled ❌"))
+        if not lib.flags.rage_enabled then stopSpamming() end
+    end
+end)
+
+-- Host Click Detection
+local activatedConnection
+local function monitorHost()
+    local host = getHost()
+    if not host then return end
+
+    if activatedConnection then activatedConnection:Disconnect() end
+
+    activatedConnection = host.CharacterAdded:Connect(function(char)
+        char.ChildAdded:Connect(function(child)
+            if child:IsA("Tool") and isTargetGun(child) then
+                local conn = child.Activated:Connect(function()
+                    if not lib.flags.rage_enabled then return end
+                    
+                    local delay = lib.flags.rage_reaction_delay / 1000
+                    task.delay(delay, function()
+                        if lib.flags.rage_enabled then
+                            startSpamming()
+                        end
+                    end)
+                end)
+                
+                child.Destroying:Connect(function()
+                    conn:Disconnect()
+                end)
+            end
+        end)
+    end)
+end
+
+-- Check every frame if host changes or script is enabled
+RunService.Heartbeat:Connect(function()
+    if lib.flags.rage_enabled then
+        monitorHost()
+    else
+        if isSpamming then stopSpamming() end
+    end
+end)
+
+print("🎯 Click Detection Triggerbot Ready")
+print("• Detects when selected host clicks with correct gear")
+print("• Waits your delay then spams until you disable")
